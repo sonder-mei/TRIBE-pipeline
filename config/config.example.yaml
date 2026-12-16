@@ -1,0 +1,49 @@
+# Resolve these paths from the repository root. Set reference paths for your installation.
+outdir: work/results
+group: dm6-demo
+input_dir: example/reads
+data_tsv: example/samples.tsv
+samples_sep: '|'
+experimental_label: Demo-RBP
+control_label: Demo-Ctrl
+type: ag
+if_rmback: false
+species: dm6
+threshold:
+  ag:
+    lfc: 1
+    padj: 0.05
+  ct:
+    lfc: 1
+    padj: 0.05
+controlmerge: _
+if_star1: false
+reference: reference/dm6/Drosophila_melanogaster.BDGP6.32.dna.toplevel.addMYC.fa
+gtf: reference/dm6/Drosophila_melanogaster.BDGP6.32.109.chr.addMYC.with_gene_name.gtf
+rmsk: reference/optional/rmsk_index
+gen_index: reference/dm6/genome_fruitfly_index
+adapt:
+- config/adapters/adapt0
+- config/adapters/adapt1
+single_end: false
+strand_mode: stranded
+known_snp:
+- reference/dm6/7227_GCA_000001215.4_current_ag_ids.bed
+- reference/dm6/7227_GCA_000001215.4_current_ct_ids.bed
+gtfdb: reference/dm6/Drosophila_melanogaster.BDGP6.32.109.chr.renametype.gtf.db
+annot: reference/dm6/Drosophila_melanogaster.BDGP6.32.109.chr.annot.sort.bed
+regions: reference/dm6/Drosophila_melanogaster.BDGP6.32.109.chr.annot.sort.region_sizes.txt
+intersect:
+  if: false
+  samples: sampleA,sampleB
+epkm:
+  if: false
+  windows:
+    window_utr5_end_before: -100
+    window_utr5_end_after: 2000
+    window_utr3_st_before: -1000
+    window_utr3_st_after: 200
+confs:
+- 0.65
+exon: reference/optional/gencode.exon.gtf
+dbsnp: reference/optional/dbsnp.vcf

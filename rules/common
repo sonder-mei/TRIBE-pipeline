@@ -1,0 +1,487 @@
+inters=config['intersect']['samples'].split(',')
+rule fastqc1:
+    input:
+        expand("{input_dir}/{{id}}_{R}_001.fastq.gz",input_dir=config['input_dir'],R=["R1","R2"])
+    output:
+        directory("{outdir}/{groupid}/{id}_result/before_qc")
+    threads:
+        4
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        "mkdir -p {wildcards.outdir}/{wildcards.groupid}/{wildcards.id}_result/before_qc/;fastqc -o {wildcards.outdir}/{wildcards.groupid}/{wildcards.id}_result/before_qc/ {input} -t {threads}"
+rule cutadapt:
+    input:
+        expand("{input_dir}/{{id}}_{R}_001.fastq.gz",input_dir=config['input_dir'],R=["R1","R2"])
+    output:
+        temp("{outdir}/{groupid}/{id}_result/cutadapt_path/{id}_trimmed_R1.fastq"),
+        temp("{outdir}/{groupid}/{id}_result/cutadapt_path/{id}_trimmed_R2.fastq")
+    threads:
+        6
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        """
+        cutadapt -m {num} -q {qual} \\
+        -a file:{config[adapt][0]} -A file:{config[adapt][1]} -o {output[0]} \\
+        -p {output[1]} {input} -j {threads}
+        """
+rule fastqc2:
+    input:
+        "{outdir}/{groupid}/{id}_result/cutadapt_path/{id}_trimmed_R1.fastq",
+        "{outdir}/{groupid}/{id}_result/cutadapt_path/{id}_trimmed_R2.fastq"
+    output:
+        directory("{outdir}/{groupid}/{id}_result/after_qc/")
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    threads:
+        4
+    shell:
+        "mkdir -p {wildcards.outdir}/{wildcards.groupid}/{wildcards.id}_result/after_qc/;fastqc -o {output} {input[0]} {input[1]}"
+rule star1:
+    input:
+        "{outdir}/{groupid}/{id}_result/cutadapt_path/{id}_trimmed_R1.fastq",
+        "{outdir}/{groupid}/{id}_result/cutadapt_path/{id}_trimmed_R2.fastq" 
+    output:
+        protected("{outdir}/{groupid}/{id}_result/rmrep_dir/{id}_STAR_Unmapped.out.mate1"),
+        protected("{outdir}/{groupid}/{id}_result/rmrep_dir/{id}_STAR_Unmapped.out.mate2")
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    # priority: -2
+    threads:
+        18
+    shell:
+        """
+        STAR --alignEndsType EndToEnd \\
+        --genomeDir {config[rmsk]} \\
+        --genomeLoad LoadAndKeep \\
+        --outBAMcompression 10 \\
+        --outFileNamePrefix {wildcards.outdir}/{wildcards.groupid}/{wildcards.id}_result/rmrep_dir/{wildcards.id}_STAR_ \\
+        --outFilterMultimapNmax 10 \\
+        --outFilterMultimapScoreRange 1 \\
+        --outFilterScoreMin 10 \\
+        --outFilterType BySJout \\
+        --outReadsUnmapped Fastx \\
+        --outSAMattrRGline ID:foo PL:illumina SM:{wildcards.id} LB:1 PU:1 \\
+        --outSAMattributes All \\
+        --outSAMmode Full \\
+        --outSAMtype BAM Unsorted \\
+        --outSAMunmapped Within \\
+        --readFilesIn {input[0]} {input[1]} \\
+        --runMode alignReads \\
+        --runThreadN {threads}
+        """
+rule fastqc3:
+    input:
+        "{outdir}/{groupid}/{id}_result/rmrep_dir/{id}_STAR_Unmapped.out.mate1",
+        "{outdir}/{groupid}/{id}_result/rmrep_dir/{id}_STAR_Unmapped.out.mate2"
+    output:
+        directory("{outdir}/{groupid}/{id}_result/rmrep_dir/fastqc/")
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    threads:
+        4
+    shell:
+        "mkdir -p {wildcards.outdir}/{wildcards.groupid}/{wildcards.id}_result/rmrep_dir/fastqc/;fastqc {input[0]} {input[1]} -o {output}"
+rule star2:
+    input:
+        get_input_star
+    output:
+        protected("{outdir}/{groupid}/{id}_result/align_dir/{id}_STAR_Aligned.sortedByCoord.out.bam")
+    threads:
+        12
+    priority:
+        -2
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        """
+        STAR \\
+        --alignEndsType EndToEnd \\
+        --genomeDir {config[gen_index]} \\
+        --genomeLoad NoSharedMemory \\
+        --outBAMcompression 10 \\
+        --outFileNamePrefix {wildcards.outdir}/{wildcards.groupid}/{wildcards.id}_result/align_dir/{wildcards.id}_STAR_ \\
+        --outFilterMultimapNmax 10 \\
+        --outFilterMultimapScoreRange 1 \\
+        --outFilterScoreMin 10 \\
+        --outFilterType BySJout \\
+        --outReadsUnmapped Fastx \\
+        --outSAMattrRGline ID:foo PL:illumina SM:{wildcards.id} LB:1 PU:1 \\
+        --outSAMattributes All \\
+        --outSAMmode Full \\
+        --outSAMtype BAM SortedByCoordinate \\
+        --readFilesIn {input} \\
+        --runMode alignReads \\
+        --runThreadN {threads} \\
+        --outSAMmapqUnique 60 
+        """
+rule sort1:
+    input:
+        "{outdir}/{groupid}/{id}_result/align_dir/{id}_STAR_Aligned.sortedByCoord.out.bam"
+    output:
+        "{outdir}/{groupid}/{id}_result/align_dir/{id}_STAR_Aligned.out.sort.bam"
+    threads:
+        12
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        "samtools view -b -q 30 {input} |samtools sort - -o {output}"
+rule index:
+    input:
+        "{outdir}/{groupid}/{id}_result/align_dir/{id}_STAR_Aligned.out.sort.bam"
+    output:
+        "{outdir}/{groupid}/{id}_result/align_dir/{id}_STAR_Aligned.out.sort.bam.bai"
+    # priority:
+    #     -4
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        "samtools index {input}"
+rule split_strands:
+    input:
+        script_stranded=os.path.join(SCRIPT_DIR, "sailor-1.2.0/CWL-SINGULARITY-pipeline-building-code/py/split_strands.py"),
+        script_unstranded=os.path.join(SCRIPT_DIR, "split_unstranded.py"),
+        raw="{outdir}/{groupid}/{id}_result/align_dir/{id}_STAR_Aligned.out.sort.bam",
+        index="{outdir}/{groupid}/{id}_result/align_dir/{id}_STAR_Aligned.out.sort.bam.bai",
+        gtf=config['gtf']
+    output:
+        temp("{outdir}/{groupid}/{id}_result/sailor_sort/{id}_STAR_Aligned.out.fwd.bam"),
+        temp("{outdir}/{groupid}/{id}_result/sailor_sort/{id}_STAR_Aligned.out.rev.bam")
+    params:
+        mode=config["strand_mode"]
+    conda:
+        lambda wildcards, params: config["envs_dir"] + "/sail.yaml" 
+        if params.mode == "stranded" else 
+        config["envs_dir"] + "/python3.10.yaml"
+    threads:
+        2
+    shell:
+        """
+        if [ "{params.mode}" = "stranded" ]; then
+            echo "Running stranded mode...";
+            python {input.script_stranded} \
+                --output-forward {output[0]} \
+                --output-reverse {output[1]} \
+                --input {input.raw} \
+                --reverse-strand;
+        elif [ "{params.mode}" = "unstranded" ]; then
+            echo "Running unstranded mode...";
+            python {input.script_unstranded} \
+                --output-forward {output[0]} \
+                --output-reverse {output[1]} \
+                --input {input.raw} \
+                --refgtf {input.gtf};
+        else
+            echo "Error: Unknown strand mode '{params.mode}'";
+            exit 1;
+        fi
+        """
+    # shell:
+    #     """
+    #     # python {input.script} --output-forward {output[0]} \\
+    #     # --output-reverse {output[1]} --input {input.raw} --reverse-strand
+
+    #     # python {input.script_unstranded} \\
+    #     # --output-forward {output[0]} --output-reverse {output[1]} \\
+    #     # --input {input.raw} --refgtf {input.gtf}
+    #     """
+rule sort_2:
+    input:
+        "{outdir}/{groupid}/{id}_result/sailor_sort/{id}_STAR_Aligned.out.{strand}.bam"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.bam")
+    threads:
+        12
+    conda:
+        config['envs_dir'] + "/sail.yaml"
+    shell:
+        "samtools sort -o {output} {input}"
+rule rmdup:
+    input:
+        "{outdir}/{groupid}/{id}_result/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.bam"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.bam")
+    conda:
+        config['envs_dir'] + "/sail.yaml"
+    params:
+        single=str(config['single_end']).lower()
+    shell:
+        """
+        if {params.single};then
+            samtools rmdup {input} {output} -s
+        else
+            samtools rmdup {input} {output}
+        fi
+        """
+rule filterag_reads:
+    input:
+        script=os.path.join(SCRIPT_DIR, "sailor-1.2.0/CWL-SINGULARITY-pipeline-building-code/py/filter_reads.py"),
+        raw="{outdir}/{groupid}/{id}_result/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.bam",
+        dual_script=os.path.join(SCRIPT_DIR, "filter_reads_dual_deaminase_nonagctmis.py")
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.readfiltered.bam")
+    params:
+        con_type=config['type']
+    threads:
+        4
+    conda:
+        config['envs_dir'] + "/sail.yaml"
+    shell:
+        """
+        if [ {params.con_type}=="ag" ] ; then
+            python {input.script} \\
+            --output {output} --input {input.raw} \\
+            --junction_overhang 10 \\
+            --edge_mutation 5 \\
+            --non_ag_threshold 1 \\
+            --reverse-strand
+        elif [ {params.con_type}=="dual" ] ; then
+            python {input.dual_script} \\
+            --output {output} --input {input.raw} \\
+            --junction_overhang 10 \\
+            --edge_mutation 5 \\
+            --non_ag_threshold 1 \\
+            --reverse-strand 
+        fi
+        """
+rule filterct_reads:
+    input:
+        script=os.path.join(SCRIPT_DIR, "sailor-1.2.0/CWL-SINGULARITY-pipeline-building-code/py/filter_reads.py"),
+        raw="{outdir}/{groupid}/{id}_result/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.bam",
+        dual_script=os.path.join(SCRIPT_DIR, "filter_reads_dual_deaminase_nonagctmis.py")
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ct/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.readfiltered.bam")
+    params:
+        con_type=config['type']
+    threads:
+        4
+    conda:
+        config['envs_dir'] + "/sail.yaml"
+    shell:
+        """
+        if [ {params.con_type}=="ct" ] ; then
+            python {input.script} \\
+            --output {output} --input {input.raw} \\
+            --junction_overhang 10 \\
+            --edge_mutation 5 \\
+            --non_ag_threshold 1 \\
+            --reverse-strand \\
+            --ct
+        elif [ {params.con_type}=="dual" ] ; then
+            python {input.dual_script} \\
+            --output {output} --input {input.raw} \\
+            --junction_overhang 10 \\
+            --edge_mutation 5 \\
+            --non_ag_threshold 1 \\
+            --reverse-strand \\
+            --ct
+        fi
+        """
+        
+rule star_counts:
+    input:
+        bam=expand("{{outdir}}/{{groupid}}/{id}_result/align_dir/{id}_STAR_Aligned.out.sort.bam",id=list(samples.loc[:,'sample'])),
+        index=expand("{{outdir}}/{{groupid}}/{id}_result/align_dir/{id}_STAR_Aligned.out.sort.bam.bai",id=list(samples.loc[:,'sample']))
+    output:
+        "{outdir}/{groupid}/counts_path/{groupid}.mapreads.counts.g_genename.txt"
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    params:
+        gtf=config['gtf']
+    shell:
+        """
+        featureCounts -T 40 -p -B -C -Q 30 -s 2 -g gene_name \\
+        --extraAttributes gene_id -a {params.gtf} -o {output} {input.bam}
+        """
+        #--countReadPairs
+rule inter_csv:
+    input:
+        raw=list(expand("{{outdir}}/{{groupid}}/{id}_result/{{sampletype}}/edits_filter_out/{id}_edits_{controlmerge}.del_conf{conf}_coding_genenameuniq_freLESS095_coverage10.csv",id=inters,controlmerge=config['controlmerge'],conf=config['confs'])),
+        script=os.path.join(SCRIPT_DIR, "intersect.py")
+    output:
+        "{outdir}/{groupid}/{sampletype}/intersect/{commonpart}_{names}.csv"
+    params:
+        sam_id=config['intersect']['samples'].split(',')
+    conda:
+        config['envs_dir'] + "/python3.10.yaml"
+    shell:
+        "python3 {input.script} --input {input.raw} --output {output} --samid {params.sam_id}"
+
+rule vocanol_plot:
+    input:
+        rep_script=os.path.join(SCRIPT_DIR, "variants_filter_conffilter_edits.counts_fishers.exact.R"),
+        # sin_script=os.path.join(SCRIPT_DIR, "single_variants_filter_conffilter_edits.counts_fishers.exact.R"),
+        maps="{outdir}/{groupid}/counts_path/{groupid}.mapreads.counts.g_genename.txt",
+        reads="{outdir}/{groupid}/{sampletype}/counts_path/{groupid}.merged.sorted.rmdup.readfiltered.sorted.reads.counts.g_genename.txt",
+        edited_reads=f"{{outdir}}/{{groupid}}/{{sampletype}}/{{genetype}}/counts_path/{{groupid}}_edits{config['controlmerge']}_conf{{conf}}_{{genetype}}_geneuniq_freLESS095_cover10.mer.readfiltered.countgname.txt"
+        # {outdir}/{groupid}/{sampletype}/{genetype}/downstream/{groupid}conf{conf}_edit.reads.div.reads_in_genename_computing_tpm1any_edits1any1.csv
+    output:
+        "{outdir}/{groupid}/{sampletype}/{genetype}/downstream/{groupid}conf{conf}_{genetype}_edit.reads.div.reads_in_genename_computing_tpm1any_edits1any1.csv"
+    conda:
+        config['envs_dir'] + "/downstream.yaml"
+    threads:
+        4
+    params:
+        expr = config['experimental_label'],
+        ctrl = config['control_label'],
+        lfc = lambda wildcards: config['threshold'][wildcards.sampletype]['lfc'],
+        padj = lambda wildcards: config['threshold'][wildcards.sampletype]['padj']
+    shell:
+        """
+        Rscript {input.rep_script} {wildcards.groupid} {wildcards.conf} {input.maps} {input.reads} \\
+            {input.edited_reads} {wildcards.outdir}/{wildcards.groupid}/{wildcards.sampletype}/{wildcards.genetype}/downstream/ \\
+                {wildcards.sampletype} {params.expr} {params.ctrl} {wildcards.outdir} {wildcards.genetype} \\
+                   {params.lfc} {params.padj} 
+        """
+# rule compare:
+#     input:
+#         script=os.path.join(SCRIPT_DIR, "comparing_visualizing.R"),
+#         maps="{outdir}/{groupid}/counts_path/{groupid}.mapreads.counts.g_genename.txt",
+#         reads="{outdir}/{groupid}/{sampletype}/counts_path/{groupid}.merged.sorted.rmdup.readfiltered.sorted.reads.counts.g_genename.txt",
+#         edited_reads=f"{{outdir}}/{{groupid}}/{{sampletype}}/counts_path/{{groupid}}_edits{config['controlmerge']}_conf{{conf}}_exon_geneuniq_freLESS095_cover10.mer.readfiltered.countgname.txt"
+#     output:
+#         directory("{outdir}/{groupid}/{sampletype}/downstream/compare/")
+#     conda:
+#         config['envs_dir'] + "/downstream.yaml"
+#     threads:
+#         4
+#     params:
+#         sam_id=config['compare']['samples'],
+#         padj=config['compare']['padj'],
+#         lfc=config['compare']['lfc']
+#     shell:
+#         """
+#         Rscript {input.script} {wildcards.groupid} {wildcards.conf} {input.maps} {input.reads} \\
+#             {input.edited_reads} {output} \\
+#                 {params.padj} {params.lfc} {params.sam_id} {wildcards.outdir}
+#         """
+rule epkm:
+    input:
+        script=os.path.join(SCRIPT_DIR, "py_single_sitesafterstrictfilter.inmosteditsorlen_windiffinbeforeandafter.EPKM.Mregioneditssum1.py"),
+        maps="{outdir}/{groupid}/counts_path/{groupid}.mapreads.counts.g_genename.txt",
+        # maps="{outdir}/{groupid}/{sampletype}/counts_path/{groupid}.merged.sorted.rmdup.readfiltered.sorted.reads.counts.g_genename.txt",
+        dist="{outdir}/{groupid}/{id}_result/{sampletype}/metaplot_conffilter/{id}_annot_STAR.im.cv{conf}.sort.annotated.dist.measures.txt",
+        # edits_anno=expand("{{outdir}}/{{groupid}}/{id}_result/{{sampletype}}/coding/edits_filter_out/{id}_edits_{uninduced_control}.del_conf{{conf}}_coding_genenameuniq_freLESS095_coverage10.csv",id=list(samples.loc[:,'sample']),uninduced_control=config['controlmerge'])
+        edits_anno=f"{{outdir}}/{{groupid}}/{{id}}_result/{{sampletype}}/coding/edits_filter_out/{{id}}_edits_{config['controlmerge']}.del_conf{{conf}}_coding_genenameuniq_freLESS095_coverage10.csv"
+    output:
+        f"{{outdir}}/{{groupid}}/{{sampletype}}/coding/epkm/{{id}}_edits_ctrlSNPdel_cv{{conf}}_editsfilter_utr3_st.winbefore{config['epkm']['windows']['window_utr3_st_before']}.after{config['epkm']['windows']['window_utr3_st_after']}_epkmeditssum.csv"
+    params:
+        uninduced_control=config['controlmerge'],
+        window_utr5_end_before=config['epkm']['windows']['window_utr5_end_before'],
+        window_utr5_end_after=config['epkm']['windows']['window_utr5_end_after'],
+        window_utr3_st_before=config['epkm']['windows']['window_utr3_st_before'],
+        window_utr3_st_after=config['epkm']['windows']['window_utr3_st_after']
+    conda:
+        config['envs_dir'] + "/python3.10.yaml"
+    shell:
+        """
+        python {input.script} --read_counts {input.maps} \
+        --edits_file {input.edits_anno} \
+        --editing_type {wildcards.sampletype} --group_dir {wildcards.outdir}/{wildcards.groupid} \
+        --conf {wildcards.conf} --uninduced_control {params.uninduced_control} \
+        --data_out {wildcards.outdir}/{wildcards.groupid}/{wildcards.sampletype}/coding/epkm \
+        --window_utr5_end_before {params.window_utr5_end_before} --window_utr5_end_after {params.window_utr5_end_after} \
+        --window_utr3_st_before {params.window_utr3_st_before} --window_utr3_st_after {params.window_utr3_st_after}
+        """
+rule cal_epr:
+    input:
+        script=os.path.join(SCRIPT_DIR, "calculate_epr_conf_allsamples.py"),
+        read_counts="{outdir}/{groupid}/{sampletype}/counts_path/{groupid}.merged.sorted.rmdup.readfiltered.sorted.reads.counts.g_genename.txt",
+        edits=expand("{{outdir}}/{{groupid}}/{id}_result/{{sampletype}}/{{genetype}}/edits_filter_out/{id}_edits_{uninduced_control}.del_conf{{conf}}_{{genetype}}_genenameuniq_freLESS095_coverage10.csv",id=list(samples.loc[:,'sample']),uninduced_control=config['controlmerge'])
+    output:
+        "{outdir}/{groupid}/{sampletype}/{genetype}/downstream/{groupid}_conf{conf}_epr.coverage_tpm0.0001.csv"
+    conda:
+        config['envs_dir'] + "/python3.10.yaml"
+    shell:
+        """
+        python {input.script} --input_list {input.edits} \
+        --coverage {input.read_counts} --output {output} 
+        """
+rule statistics:
+    input:
+        expand("{{outdir}}/{{groupid}}/{id}_result/align_dir/{id}_STAR_Aligned.out.sort.bam",id=list(samples.loc[:,'sample']))
+    output:
+        "{outdir}/{groupid}/counts_path/statistics.txt"
+    run:
+        import numpy as np
+        import pandas as pd
+        import os
+        import glob
+        import re
+        from collections import defaultdict
+
+        samples = []
+        sinfo = defaultdict(list)
+        for file in os.listdir(f"{wildcards.outdir}/{wildcards.groupid}/log/"):
+            if not file.endswith("cutadapt.out"):
+                continue
+
+            with open(f"{wildcards.outdir}/{wildcards.groupid}/log/{file}", 'r') as f:
+                lines = f.readlines()
+                if len(lines) < 5:
+                    continue
+                head = lines[1].split(" ")[12]
+                name = re.findall(r"\/([^\/]+?)_result", head)[0]
+                if name in samples:
+                    print(f"repeated sample name: {name}, samples: {samples}")
+                    continue  
+
+                samples.append(name)
+
+                for i, line in enumerate(lines):
+                    if line.startswith("Total read pairs processed:"):
+                        total = int(re.findall(r"(.*)\n",line.split(" ")[-1])[0].replace(",",""))
+                        sinfo['total'].append(total)
+
+                        with open(f"{wildcards.outdir}/{wildcards.groupid}/{name}_result/align_dir/{name}_STAR_Log.final.out", 'r') as star:
+                            for j, l in enumerate(star):
+                                if j == 5:
+                                    input_reads = int(re.findall(r"\|\t(.+?)\n",l.split(" ")[-1])[0])
+                                    sinfo['unfiltered_reads'].append(input_reads)
+                                elif j == 8:
+                                    mapped = int(re.findall(r"\|\t(.+?)\n",l.split(" ")[-1])[0])
+                                    sinfo['uniquely_mapped_reads'].append(mapped)
+                                elif j == 9:
+                                    rat = re.findall(r"\|\t(.+?)\n",l.split(" ")[-1])[0]
+                                    sinfo['uniquely_mapped_rate'].append(rat)
+                                    break
+                        break
+        # for file in os.listdir(f"{wildcards.outdir}/{wildcards.groupid}/log/"):
+        #     if file.endswith("cutadapt.out"):
+        #         with open(f"{wildcards.outdir}/{wildcards.groupid}/log/{file}", 'r') as f:
+        #             lines = f.readlines()
+        #             for i,line in enumerate(lines):
+        #                 if i == 1:
+        #                     head = line.split(" ")[12]
+        #                     name = re.findall(r"\/([^\/]+?)_result", head)[0]
+        #                     if name in samples:
+        #                         print(f"repeated sample name: {name},last sample name: {samples[-1]}")
+        #                         break
+        #                     samples.append(name)
+        #                     continue
+                            
+        #                 if line.startswith("Total read pairs processed:"):
+        #                     total = int(re.findall(r"(.*)\n",line.split(" ")[-1])[0].replace(",",""))
+        #                     sinfo['total'].append(total)
+        #                     with open(f"{wildcards.outdir}/{wildcards.groupid}/{name}_result/align_dir/{name}_STAR_Log.final.out", 'r') as star:
+        #                         for j,l in enumerate(star):
+        #                             if j == 5:
+        #                                 input_reads = int(re.findall(r"\|\t(.+?)\n",l.split(" ")[-1])[0])
+        #                                 sinfo['unfiltered_reads'].append(input_reads)
+        #                             elif j == 8:
+        #                                 mapped = int(re.findall(r"\|\t(.+?)\n",l.split(" ")[-1])[0])
+        #                                 sinfo['uniquely_mapped_reads'].append(mapped)
+        #                             elif j == 9:
+        #                                 rat = re.findall(r"\|\t(.+?)\n",l.split(" ")[-1])[0]
+        #                                 sinfo['uniquely_mapped_rate'].append(rat)
+        #                                 break
+        #                     break
+        print(samples)
+        print(sinfo)
+        df = pd.DataFrame(sinfo,index=samples)
+        df = df.sort_index()
+        df.to_csv(str(output),sep="\t",header=True,index=True)
+
+
+

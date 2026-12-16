@@ -1,0 +1,411 @@
+rule mpileup_1:
+    input:
+        fa=config['reference'],
+        raw="{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.readfiltered.bam"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.readfiltered.gbcf")
+    conda:
+        config['envs_dir'] + "/sail.yaml"
+    threads:
+        4
+    priority: -1
+    shell:
+        "samtools mpileup -o {output} -d 1000 -E -t DP,DV,DPR,INFO/DPR,DP4,SP -g -p -I {input.raw} -f {input.fa}"
+rule view_1:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.readfiltered.gbcf"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.readfiltered.vcf")
+    conda:
+        config['envs_dir'] + "/sail.yaml"
+    shell:
+        "bcftools view -o {output} {input} -v snps -O v"
+rule call_1:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.readfiltered.vcf"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.readfiltered.formatted.vcf")
+    conda:
+        config['envs_dir'] + "/sail.yaml"
+    shell:
+        "bcftools call -o {output} {input} -c -O v -A"
+
+rule filter_variants1:
+    input:
+        script=os.path.join(SCRIPT_DIR, "sailor-1.2.0/CWL-SINGULARITY-pipeline-building-code/py/filter_variants.py"),
+        raw="{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.fwd.sorted.rmdup.readfiltered.formatted.vcf"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.fwd.sorted.rmdup.readfiltered.formatted.varfiltered.vcf")
+    conda:    
+        config['envs_dir'] + "/sail.yaml"
+    shell:
+        "python {input.script} -o {output} -i {input.raw} -m 5 --dp DP4"
+rule filter_variants2:
+    input:
+        script=os.path.join(SCRIPT_DIR, "sailor-1.2.0/CWL-SINGULARITY-pipeline-building-code/py/filter_variants.py"),
+        raw="{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.rev.sorted.rmdup.readfiltered.formatted.vcf"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.rev.sorted.rmdup.readfiltered.formatted.varfiltered.vcf")
+    conda:    
+        config['envs_dir'] + "/sail.yaml"
+    shell:
+        "python {input.script} -o {output} -i {input.raw} -m 5 --dp DP4 --reverse-split"
+rule filter_known_snp:
+    input:
+        script=os.path.join(SCRIPT_DIR, "sailor-1.2.0/CWL-SINGULARITY-pipeline-building-code/py/filter_known_snp.py"),
+        raw="{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.readfiltered.formatted.varfiltered.vcf",
+        known_snp=config['known_snp'][0]
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.readfiltered.formatted.varfiltered.snpfiltered.vcf")
+    conda:
+        config['envs_dir'] + "/sail.yaml"
+    threads:
+        4
+    shell:
+        "python {input.script} --output {output} --input {input.raw} --known {input.known_snp}"
+rule rank_edits:
+    input:
+        script=os.path.join(SCRIPT_DIR, "sailor-1.2.0/CWL-SINGULARITY-pipeline-building-code/py/rank_edits.py"),
+        raw="{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.readfiltered.formatted.varfiltered.snpfiltered.vcf"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.readfiltered.formatted.varfiltered.snpfiltered.ranked.conf")
+    conda:
+        config['envs_dir'] + "/sail.yaml"
+    shell:
+        "python {input.script} --output {output} -i {input.raw} -c 0.01 -a 0 -b 0"
+rule reformat:
+    input:
+        script=os.path.join(SCRIPT_DIR, "combine_edits_edit_coverage_fraction.py"),
+        raw_fwd="{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.fwd.sorted.rmdup.readfiltered.formatted.varfiltered.snpfiltered.ranked.conf",
+        raw_rev="{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.rev.sorted.rmdup.readfiltered.formatted.varfiltered.snpfiltered.ranked.conf"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/im_path/{id}_STAR_Aligned.out.bed")
+    conda:
+        config['envs_dir'] + "/sail.yaml"
+    shell:
+        """
+        python {input.script} --input_dir {wildcards.outdir}/{wildcards.groupid}/{wildcards.id}_result/ag/sailor_sort/ \\
+        --output_dir {wildcards.outdir}/{wildcards.groupid}/{wildcards.id}_result/ag/im_path \\
+        --sampleID {wildcards.id}
+        """
+rule merge1:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.fwd.sorted.rmdup.readfiltered.bam",
+        "{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.rev.sorted.rmdup.readfiltered.bam"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/im_path/{id}_STAR_Aligned.out.merged.sorted.rmdup.readfiltered.bam")
+    conda:
+        config['envs_dir'] + "/sail.yaml"
+    threads:
+        8
+    shell:
+        "samtools merge -c -f {output} {input[0]} {input[1]}"
+rule sort3:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/im_path/{id}_STAR_Aligned.out.merged.sorted.rmdup.readfiltered.bam"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/im_path/{id}_STAR_Aligned.out.merged.sorted.rmdup.readfiltered.sorted.bam")
+    threads:
+        8
+    conda:
+        config['envs_dir'] + "/sail.yaml"
+    shell:
+        "samtools sort {input} > {output}"
+rule index2:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/im_path/{id}_STAR_Aligned.out.merged.sorted.rmdup.readfiltered.sorted.bam"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/im_path/{id}_STAR_Aligned.out.merged.sorted.rmdup.readfiltered.sorted.bam.bai")
+    conda:
+        config['envs_dir'] + "/sail.yaml"
+    shell:
+        "samtools index {input}"
+rule annotator:
+    input:
+        raw="{outdir}/{groupid}/{id}_result/ag/im_path/{id}_STAR_Aligned.out.bed",
+        gtfdb=config['gtfdb']
+    output:
+        "{outdir}/{groupid}/{id}_result/ag/im_path/{id}_STAR.im.annotated"
+    threads:
+        12
+    conda:
+        config['envs_dir'] + "/annotator.yaml"
+    shell:
+        "PYTHONPATH={config[annotator_dir]:q} python -m annotator.annotator --input {input.raw} --output {output} --gtfdb {input.gtfdb}"
+rule conffilter:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/im_path/{id}_STAR.im.annotated"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/metaplot_conffilter/{id}_STAR.im.cv{conf}.sort.annotated"),
+        "{outdir}/{groupid}/{id}_result/ag/metaplot_conffilter/{id}_STAR.im.cv{conf}.sort.annotated.bed"
+    conda:
+        config['envs_dir'] + "/snippy.yaml"
+    threads:
+        6
+    shell:
+        """
+        awk -v conf={wildcards.conf} '$4>=conf' OFS="\t" {input} | sort -k1,1 -k2,2n > {output[0]}
+        awk -v conf={wildcards.conf} '$4>=conf {{print $1,$2,$3,"im_"NR,"1",$6}}' OFS="\t" {input} | \\
+            sort -k1,1 -k2,2n > {output[1]}
+        """
+rule intersect1:
+    input:
+        raw="{outdir}/{groupid}/{id}_result/ag/metaplot_conffilter/{id}_STAR.im.cv{conf}.sort.annotated.bed",
+        annot=config['annot']
+    output:
+        "{outdir}/{groupid}/{id}_result/ag/metaplot_conffilter/{id}_annot_STAR.im.cv{conf}.sort.annotated.bed"
+    conda:
+        config['envs_dir'] + "/snippy.yaml"
+    threads:
+        6
+    shell:
+        "intersectBed -a {input.raw} -b {input.annot} -sorted -wo -s > {output}"
+rule dist:
+    input:
+        script=os.path.join(SCRIPT_DIR, "rel_and_abs_dist_calc.pl"),
+        raw="{outdir}/{groupid}/{id}_result/ag/metaplot_conffilter/{id}_annot_STAR.im.cv{conf}.sort.annotated.bed",
+        regions=config['regions']
+    output:
+        "{outdir}/{groupid}/{id}_result/ag/metaplot_conffilter/{id}_annot_STAR.im.cv{conf}.sort.annotated.dist.measures.txt"
+    conda:
+        config['envs_dir'] + "/snippy.yaml"
+    threads:
+        6
+    shell:
+        "perl {input.script} --bed {input.raw} --regions {input.regions} > {output}"
+rule meta_conffil:
+    input:
+        script=os.path.join(SCRIPT_DIR, "metaplot.conffilter.scale.process.singlesample.r"),
+        raw="{outdir}/{groupid}/{id}_result/ag/metaplot_conffilter/{id}_annot_STAR.im.cv{conf}.sort.annotated.dist.measures.txt"
+    output:
+        "{outdir}/{groupid}/ag/metaplot_conffilter/before_rescale_{id}.rel_locationt_annot_cv{conf}.sort.annotated.dist.measures.csv"
+    params:
+        groupid=config['group'],
+        dir=f"{config['outdir']}/{config['group']}/{{id}}_result/ag/metaplot_conffilter",
+        postfix="{id}_annot_STAR.im.cv{conf}.sort.annotated.dist.measures.txt",
+        outdir=config['outdir']
+    conda:
+        config['envs_dir'] + "/r4.1.yaml"
+    threads:
+        5
+    shell:
+        "Rscript {input.script} {params.dir} {wildcards.conf} {params.postfix} \"single_deaminase\" {params.outdir}/{params.groupid}/ag/metaplot_conffilter"
+rule metaplot:
+    input:
+        script=os.path.join(SCRIPT_DIR, "py_metaplot.conffilter.scale.process.plot.py"),
+        raw=expand("{{outdir}}/{{groupid}}/ag/metaplot_conffilter/before_rescale_{id}.rel_locationt_annot_cv{{conf}}.sort.annotated.dist.measures.csv",id=list(samples.loc[:,'sample'])),
+        statistic = "{outdir}/{groupid}/counts_path/statistics.txt"
+    output:
+        "{outdir}/{groupid}/ag/metaplot_conffilter/{time}_metagene_conf{conf}_{species}_genes.rep1.pdf"
+    conda:
+        config['envs_dir'] + "/python3.10.yaml"
+    params:
+        rootdir=config['outdir'],
+        groupid=config['group'],
+        species=config['species'],
+        dir=f"{config['outdir']}/{config['group']}/ag/metaplot_conffilter/"
+    shell:
+        """
+        python {input.script} --metaplot_dir {params.dir} --input_dir {params.dir} \
+        --mapinfo {input.statistic} --rootdir {params.rootdir} --sample_date {wildcards.groupid} \
+        --figure_out {params.dir} --confidence_value {wildcards.conf} --species {params.species} --editing_type ag
+        """
+rule intersect2:
+    input:
+        raw="{outdir}/{groupid}/{id}_result/ag/im_path/{id}_STAR.im.annotated",
+        line=lambda wildcards: get_line(wildcards,"ag")
+    output:
+        "{outdir}/{groupid}/{id}_result/ag/snp_removal/{id}_STAR.im.annotated.{controlmerge}.snpfilter.bed"
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    threads:
+        6
+    shell:
+        "bedtools intersect -wo -f 0.9 -r -s -a {input.raw} -b {input.line} > {output}"
+rule intersect3:
+    input:
+        raw="{outdir}/{groupid}/{id}_result/ag/im_path/{id}_STAR.im.annotated",
+        line=lambda wildcards: get_line(wildcards,"ag")
+    output:
+        "{outdir}/{groupid}/{id}_result/ag/snp_removal/{id}_STAR.im.annotated.{controlmerge}_del.bed"
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    threads:
+        6
+    shell:
+        "bedtools intersect -wa -v -f 0.9 -r -s -a {input.raw} -b {input.line} > {output}"
+rule editsfilter:
+    input:
+        script=os.path.join(SCRIPT_DIR, "py_editsfilter.SinglenDual_conf_EXON_fre095_cov10_everysample.py"),
+        raw=lambda wildcards: get_im(wildcards,"ag")
+    output:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/edits_filter_out/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.csv"
+    params:
+        sample_type=config['type']
+    conda:
+        config['envs_dir'] + "/python3.10.yaml"
+    threads:
+        6
+    shell:
+        """
+        python {input.script} --input {input.raw} --gene_type {wildcards.genetype} \\
+        --conf {wildcards.conf} --sampletime {wildcards.id} --uninduced_control {wildcards.controlmerge} \\
+        --data_out {wildcards.outdir}/{wildcards.groupid}/{wildcards.id}_result/ag/{wildcards.genetype}/edits_filter_out/ --sample_type "Single"
+        """
+
+rule splited_fwd:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/edits_filter_out/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.csv"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/{genetype}/edits_filter_out/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.fwd.position.tsv")
+    script:
+        os.path.join(SCRIPT_DIR, "ag_splitfwd.sh")
+rule splited_rev:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/edits_filter_out/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.csv"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/{genetype}/edits_filter_out/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.rev.position.tsv")
+    script:
+        os.path.join(SCRIPT_DIR, "ag_splitrev.sh")
+rule biostar:
+    input:
+        jar=config["biostar_jar"],
+        tsv="{outdir}/{groupid}/{id}_result/ag/{genetype}/edits_filter_out/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.{strand}.position.tsv",
+        bam="{outdir}/{groupid}/{id}_result/ag/sailor_sort/{id}_STAR_Aligned.out.{strand}.sorted.rmdup.readfiltered.bam"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/{genetype}/read_variants_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.{strand}.position.rmdup.readfiltered.bam")
+    threads:
+        8
+    shell:
+        "java -jar {input.jar} --samoutputformat BAM --validation-stringency SILENT -p {input.tsv} {input.bam} -o {output}"
+rule view2:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_variants_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.{strand}.position.rmdup.readfiltered.bam"
+    output:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_variants_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.{strand}.position.rmdup.readfiltered.check"
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        "samtools view {input} |cut -f 14|less|sort -u > {output}"
+rule merge2:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_variants_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.fwd.position.rmdup.readfiltered.bam",
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_variants_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.rev.position.rmdup.readfiltered.bam"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/{genetype}/read_variants_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.merge.position.rmdup.readfiltered.bam")
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        "samtools merge -f {output} {input[0]} {input[1]}"
+rule view3:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_variants_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.merge.position.rmdup.readfiltered.bam"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/{genetype}/read_variants_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.merge.position.rmdup.readfiltered.RGgroupfilter.sam")
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        "samtools view -h {input} | grep -v \"UNAFFECTED\" > {output}"
+rule view4:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_variants_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.merge.position.rmdup.readfiltered.RGgroupfilter.sam"
+    output:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_variants_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.merge.position.rmdup.readfiltered.RGgroupfilter.bam"
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        "samtools view -S -b {input} > {output}"
+rule index3:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_variants_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.merge.position.rmdup.readfiltered.RGgroupfilter.bam"
+    output:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_variants_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.merge.position.rmdup.readfiltered.RGgroupfilter.bam.bai"
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        "samtools index {input}"
+rule mdtag:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_variants_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.merge.position.rmdup.readfiltered.RGgroupfilter.sam"
+    output:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_variants_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.merge.position.rmdup.readfiltered.RGgroupfilter.MDtag.tsv"
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    threads:
+        4
+    shell:
+        "grep -v \"^@\" {input} | cut -f 1,13 > {output}"
+rule findspe:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/edits_filter_out/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.csv"
+    output:
+        temp("{outdir}/{groupid}/{id}_result/ag/{genetype}/read_covervariant_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.bed")
+    threads:
+        4
+    script:
+        os.path.join(SCRIPT_DIR, "findspe.sh")
+rule intersect4:
+    input:
+        bam="{outdir}/{groupid}/{id}_result/ag/im_path/{id}_STAR_Aligned.out.merged.sorted.rmdup.readfiltered.sorted.bam",
+        bed="{outdir}/{groupid}/{id}_result/ag/{genetype}/read_covervariant_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.bed"
+    output:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_covervariant_dir/{id}.merged.sorted.rmdup.readfiltered_cover_edits.{controlmerge}.del_conf{conf}_{genetype}.fre095cov10.bam"
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        "bedtools intersect -a {input.bam} -b {input.bed} -wa -u > {output}"
+rule index4:
+    input:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_covervariant_dir/{id}.merged.sorted.rmdup.readfiltered_cover_edits.{controlmerge}.del_conf{conf}_{genetype}.fre095cov10.bam"
+    output:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_covervariant_dir/{id}.merged.sorted.rmdup.readfiltered_cover_edits.{controlmerge}.del_conf{conf}_{genetype}.fre095cov10.bam.bai"
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        "samtools index {input}"
+rule intersect5:
+    input:
+        bam="{outdir}/{groupid}/{id}_result/ag/im_path/{id}_STAR_Aligned.out.merged.sorted.rmdup.readfiltered.sorted.bam",
+        bed="{outdir}/{groupid}/{id}_result/ag/{genetype}/read_covervariant_dir/{id}_edits_{controlmerge}.del_conf{conf}_{genetype}_genenameuniq_freLESS095_coverage10.bed"
+    output:
+        "{outdir}/{groupid}/{id}_result/ag/{genetype}/read_covervariant_dir/{id}.merged.sorted.rmdup.readfiltered_cover_edits.{controlmerge}.del_conf{conf}_{genetype}.fre095cov10"
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        "bedtools intersect -a {input.bam} -b {input.bed} -bed -wo > {output}"
+
+rule aftersail_counts:
+    input:
+        bam=expand("{{outdir}}/{{groupid}}/{id}_result/ag/im_path/{id}_STAR_Aligned.out.merged.sorted.rmdup.readfiltered.sorted.bam",id=list(samples.loc[:,'sample'])),
+        index=expand("{{outdir}}/{{groupid}}/{id}_result/ag/im_path/{id}_STAR_Aligned.out.merged.sorted.rmdup.readfiltered.sorted.bam.bai",id=list(samples.loc[:,'sample']))
+    output:
+        "{outdir}/{groupid}/ag/counts_path/{groupid}.merged.sorted.rmdup.readfiltered.sorted.reads.counts.g_genename.txt"
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    params:
+        gtf=config['gtf']
+    shell:
+        """
+        featureCounts -T 40 -p -B -C -Q 30 -s 2 -g gene_name \\
+        --extraAttributes gene_id -a {params.gtf} -o {output} {input.bam}
+        """
+rule editing_counts:
+    input:
+        bam=expand("{{outdir}}/{{groupid}}/{id}_result/ag/{{genetype}}/read_variants_dir/{id}_edits_{{controlmerge}}.del_conf{{conf}}_{{genetype}}_genenameuniq_freLESS095_coverage10.merge.position.rmdup.readfiltered.RGgroupfilter.bam",id=list(samples.loc[:,'sample'])),
+        index=expand("{{outdir}}/{{groupid}}/{id}_result/ag/{{genetype}}/read_variants_dir/{id}_edits_{{controlmerge}}.del_conf{{conf}}_{{genetype}}_genenameuniq_freLESS095_coverage10.merge.position.rmdup.readfiltered.RGgroupfilter.bam.bai",id=list(samples.loc[:,'sample']))
+    output:
+        "{outdir}/{groupid}/ag/{genetype}/counts_path/{editing_times}_edits{controlmerge}_conf{conf}_{genetype}_geneuniq_freLESS095_cover10.mer.readfiltered.countgname.txt"
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    params:
+        gtf=config['gtf']
+    shell:
+        """
+        featureCounts -T 40 -p -B -C -Q 30 -s 2 -g gene_name \\
+        --extraAttributes gene_id -a {params.gtf} -o {output} {input.bam}
+        """
+
+
+
+
+        

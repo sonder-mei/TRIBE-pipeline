@@ -1,0 +1,201 @@
+import pandas as pd
+
+# samples=pd.read_csv(config['data_tsv'],header=0,sep=",").set_index("sample", drop=False)
+# def get_sampleid(sample_df,wildcards,col):
+#     return sample_df.loc[wildcards.id,col]
+# def get_linefile(wildcards):
+#     line=samples.loc[wildcards.id,"linefile"]
+#     return expand("{input_dir}/{line}_{R}_001.fastq.gz",input_dir=config['input_dir'],R=["R1", "R2"],line=line)
+rule line_cut:
+    input:
+        # expand("{input_dir}/{samples_and_lines}[{{line}}]_{R}_001.fastq.gz",input_dir=config['input_dir'],samples_and_lines=samples_and_lines,R=["R1","R2"])
+        # lambda wildcards: [expand("{input_dir}/{line}_{R}_001.fastq.gz",input_dir=config['input_dir'],R=["R1", "R2"]) for key, value in samples_and_lines.items() if line == key]  
+        # lambda wildcards: expand("{input_dir}/{line}_{R}_001.fastq.gz",input_dir=config['input_dir'],R=["R1", "R2"],line=samples.loc[wildcards.id,"linefile"] 
+        # f"{{input_dir}}/{line}_R1_001.fastq.gz",line=lambda wildcards: get_sampleid(samples, wildcards,"linefile"),
+        # f"{{input_dir}}/{line}_R2_001.fastq.gz",line=lambda wildcards: get_sampleid(samples, wildcards,"linefile")
+        get_linefile
+    output:
+        temp("{outdir}/{groupid}/line_snp/{id}/{line}_trimmed_R1.fastq"),
+        temp("{outdir}/{groupid}/line_snp/{id}/{line}_trimmed_R2.fastq")
+    threads:
+        6
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        """
+        cutadapt -m {num} -q 20 \\
+        -a file:{config[adapt][0]} -A file:{config[adapt][1]} -o {output[0]} \\
+        -p {output[1]} {input} -j {threads}
+        """
+rule linestar1:
+    input:
+        "{outdir}/{groupid}/line_snp/{id}/{line}_trimmed_R1.fastq",
+        "{outdir}/{groupid}/line_snp/{id}/{line}_trimmed_R2.fastq" 
+    output:
+        protected("{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Unmapped.out.mate1"),
+        protected("{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Unmapped.out.mate2")
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    priority: -2
+    threads:
+        24
+    shell:
+        """
+        STAR --alignEndsType EndToEnd \\
+        --genomeDir {config[rmsk]} \\
+        --genomeLoad NoSharedMemory \\
+        --outBAMcompression 10 \\
+        --outFileNamePrefix {wildcards.outdir}/{wildcards.groupid}/line_snp/{wildcards.id}/{wildcards.line}_STAR_ \\
+        --outFilterMultimapNmax 10 \\
+        --outFilterMultimapScoreRange 1 \\
+        --outFilterScoreMin 10 \\
+        --outFilterType BySJout \\
+        --outReadsUnmapped Fastx \\
+        --outSAMattrRGline ID:foo PL:illumina SM:{wildcards.id} LB:1 PU:1 \\
+        --outSAMattributes All \\
+        --outSAMmode Full \\
+        --outSAMtype BAM Unsorted \\
+        --outSAMunmapped Within \\
+        --readFilesIn {input[0]} {input[1]} \\
+        --runMode alignReads \\
+        --runThreadN {threads}
+        """
+rule linestar2:
+    input:
+        # "{outdir}/{groupid}/line_snp/{id}/{line}_trimmed_R1.fastq",
+        # "{outdir}/{groupid}/line_snp/{id}/{line}_trimmed_R2.fastq"
+        get_star2
+    output:
+        protected("{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.sortedByCoord.out.bam")
+    threads:
+        12
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        """
+        STAR \\
+        --alignEndsType EndToEnd \\
+        --genomeDir {config[gen_index]} \\
+        --genomeLoad NoSharedMemory \\
+        --outBAMcompression 10 \\
+        --outFileNamePrefix {wildcards.outdir}/{wildcards.groupid}/line_snp/{wildcards.id}/{wildcards.line}_STAR_ \\
+        --outFilterMultimapNmax 10 \\
+        --outFilterMultimapScoreRange 1 \\
+        --outFilterScoreMin 10 \\
+        --outFilterType BySJout \\
+        --outReadsUnmapped Fastx \\
+        --outSAMattrRGline ID:foo PL:illumina SM:{wildcards.line} LB:1 PU:1 \\
+        --outSAMattributes All \\
+        --outSAMmode Full \\
+        --outSAMtype BAM SortedByCoordinate \\
+        --readFilesIn {input[0]} {input[1]} \\
+        --runMode alignReads \\
+        --runThreadN {thread} \\
+        --outSAMmapqUnique 60 
+        """
+rule line_sort:
+    input:
+        "{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.sortedByCoord.out.bam"
+    output:
+        temp("{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.out.sort.bam")
+    threads:
+        12
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        "samtools view -b -q 30 {input} |samtools sort - -o {output}"
+rule line_index:
+    input:
+        "{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.out.sort.bam"
+    output:
+        temp("{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.out.sort.bam.bai")
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        "samtools index {input}"
+rule markdup:
+    input:
+        "{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.out.sort.bam"
+    output:
+        bam=temp("{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.out.sort.markdup.bam"),
+        txt=temp("{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.out.sort.markdup.metrics.txt")
+    threads:
+        4
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        """
+        picard MarkDuplicates -I {input} -O {output.bam} -M {output.txt} \\
+        -CREATE_INDEX true -VALIDATION_STRINGENCY SILENT    
+        """
+rule splitNtrim:
+    input:
+        ref=config['reference'],
+        bam="{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.out.sort.markdup.bam"
+    output:
+        temp("{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.out.sort.markdup.split.bam")
+    threads:
+        4
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        """
+        gatk --java-options "-Xmx4g" SplitNCigarReads \\
+        -R {input.ref} -I {input.bam} -O {output}
+        """
+rule callsnp:
+    input:
+        ref=config['reference'],
+        bam="{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.out.sort.markdup.split.bam"
+    output:
+        temp("{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.out.sort.markdup.split.g.vcf")
+    threads:
+        12
+    params:
+        dbsnp=config['dbsnp']
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        """
+        gatk --java-options "-Xmx4g" HaplotypeCaller \\
+        -R {input.ref} -I {input.bam} -O {output} \\
+        -dont-use-soft-clipped-bases \\
+        -stand-call-conf 20.0 --dbsnp {params.dbsnp}
+        """
+rule variantfiltration:
+    input:
+        ref=config['reference'],
+        vcf="{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.out.sort.markdup.split.g.vcf"
+    output:
+        temp("{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.out.sort.markdup.split.g.varfilter.vcf")
+    threads:
+        4
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        """
+        gatk VariantFiltration -R {input.ref} -V {input.vcf} \\
+        --window 35 --cluster 3 --filter-name "FS" \\
+        --filter "FS > 30.0" --filter-name "QD" \\
+        --filter "QD < 2.0" -O {output}
+        """
+rule select:
+    input:
+        "{outdir}/{groupid}/line_snp/{id}/{line}_STAR_Aligned.out.sort.markdup.split.g.varfilter.vcf"
+    output:
+        ag=temp("{outdir}/{groupid}/line_snp/{id}/{line}.varfilter.ag.raw.bed"),
+        ct=temp("{outdir}/{groupid}/line_snp/{id}/{line}.varfilter.ct.raw.bed")
+    script:
+        os.path.join(SCRIPT_DIR, "select.sh")
+rule line_intersect:
+    input:
+        gtf=config['exon'],
+        raw="{outdir}/{groupid}/line_snp/{id}/{line}.varfilter.{sampletype}.raw.bed"
+    output:
+        protected("{outdir}/{groupid}/line_snp/snp_calling/{line}_from_{id}.varfilter.{sampletype}.filter.bed")
+    threads:
+        4
+    conda:
+        config['envs_dir'] + "/cutadapt.yaml"
+    shell:
+        "bedtools intersect -wa -u -f 1 -s -a {input.raw} -b {input.gtf} > {output}"
