@@ -1,4 +1,4 @@
-# Resolve these paths from the repository root. Set reference paths for your installation.
+# Build the bundled synthetic reference with example/Snakefile. See README.md.
 outdir: work/results
 group: dm6-demo
 input_dir: example/reads
@@ -8,7 +8,7 @@ experimental_label: Demo-RBP
 control_label: Demo-Ctrl
 type: ag
 if_rmback: false
-species: dm6
+species: demo
 threshold:
   ag:
     lfc: 1
@@ -18,21 +18,21 @@ threshold:
     padj: 0.05
 controlmerge: _
 if_star1: false
-reference: reference/dm6/Drosophila_melanogaster.BDGP6.32.dna.toplevel.addMYC.fa
-gtf: reference/dm6/Drosophila_melanogaster.BDGP6.32.109.chr.addMYC.with_gene_name.gtf
+reference: work/example-reference/demo.fa
+gtf: example/reference/demo.gtf
 rmsk: reference/optional/rmsk_index
-gen_index: reference/dm6/genome_fruitfly_index
+gen_index: work/example-reference/star
 adapt:
 - config/adapters/adapt0
 - config/adapters/adapt1
 single_end: false
 strand_mode: stranded
 known_snp:
-- reference/dm6/7227_GCA_000001215.4_current_ag_ids.bed
-- reference/dm6/7227_GCA_000001215.4_current_ct_ids.bed
-gtfdb: reference/dm6/Drosophila_melanogaster.BDGP6.32.109.chr.renametype.gtf.db
-annot: reference/dm6/Drosophila_melanogaster.BDGP6.32.109.chr.annot.sort.bed
-regions: reference/dm6/Drosophila_melanogaster.BDGP6.32.109.chr.annot.sort.region_sizes.txt
+- example/reference/known_ag.bed
+- example/reference/known_ct.bed
+gtfdb: work/example-reference/demo.gtf.db
+annot: example/reference/demo.regions.bed
+regions: example/reference/demo.region_sizes.tsv
 intersect:
   if: false
   samples: sampleA,sampleB

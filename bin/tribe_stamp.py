@@ -287,7 +287,7 @@ def _build_snakemake_cmd(
     ]
 
     if args.use_conda:
-        cmd.extend(["--use-conda", "--conda-prefix", conda_prefix])
+        cmd.extend(["--use-conda", "--conda-frontend", args.conda_frontend, "--conda-prefix", conda_prefix])
     if args.rerun_incomplete:
         cmd.append("--rerun-incomplete")
     if args.keep_going:
@@ -666,6 +666,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--controller-cpus", type=int, default=2)
         p.add_argument("--latency-wait", type=int, default=180)
         p.add_argument("--use-conda", action="store_true", default=True)
+        p.add_argument("--conda-frontend", choices=("conda", "mamba"), default="conda")
         p.add_argument("--conda-prefix", default=None)
         p.add_argument("--foreground", action="store_true", help="run in foreground instead of submitting a controller sbatch job")
         p.add_argument("--dry-run", action="store_true")

@@ -21,12 +21,12 @@ print(paste0("4:",args[4]))
 # outDir <-args[1]
 # dist.anno_fileName<-args[3]
 
+outDir <- normalizePath(args[5], mustWork = TRUE)
 setwd(args[1])
 conf<-args[2]
 singleordual<-args[4]
 # outDir <- "metaplot_conffilter/metaplot.conffilter.scale.process"
 ######################### outDir <- "metaplot.conffilter.scale.process"
-outDir <-args[5]
 #outDir <- "cv0.3_metaplot/metaplot.cv0.3.scale.process"
 dist.anno_fileName<-args[3]
 

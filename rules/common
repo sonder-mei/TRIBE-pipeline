@@ -15,7 +15,8 @@ rule cutadapt:
         expand("{input_dir}/{{id}}_{R}_001.fastq.gz",input_dir=config['input_dir'],R=["R1","R2"])
     output:
         temp("{outdir}/{groupid}/{id}_result/cutadapt_path/{id}_trimmed_R1.fastq"),
-        temp("{outdir}/{groupid}/{id}_result/cutadapt_path/{id}_trimmed_R2.fastq")
+        temp("{outdir}/{groupid}/{id}_result/cutadapt_path/{id}_trimmed_R2.fastq"),
+        report="{outdir}/{groupid}/{id}_result/cutadapt_path/{id}_cutadapt.log"
     threads:
         6
     conda:
@@ -24,7 +25,7 @@ rule cutadapt:
         """
         cutadapt -m {num} -q {qual} \\
         -a file:{config[adapt][0]} -A file:{config[adapt][1]} -o {output[0]} \\
-        -p {output[1]} {input} -j {threads}
+        -p {output[1]} {input} -j {threads} > {output.report:q}
         """
 rule fastqc2:
     input:
@@ -87,7 +88,8 @@ rule star2:
     input:
         get_input_star
     output:
-        protected("{outdir}/{groupid}/{id}_result/align_dir/{id}_STAR_Aligned.sortedByCoord.out.bam")
+        bam="{outdir}/{groupid}/{id}_result/align_dir/{id}_STAR_Aligned.sortedByCoord.out.bam",
+        report="{outdir}/{groupid}/{id}_result/align_dir/{id}_STAR_Log.final.out"
     threads:
         12
     priority:
@@ -229,14 +231,14 @@ rule filterag_reads:
         config['envs_dir'] + "/sail.yaml"
     shell:
         """
-        if [ {params.con_type}=="ag" ] ; then
+        if [ "{params.con_type}" = "ag" ] ; then
             python {input.script} \\
             --output {output} --input {input.raw} \\
             --junction_overhang 10 \\
             --edge_mutation 5 \\
             --non_ag_threshold 1 \\
             --reverse-strand
-        elif [ {params.con_type}=="dual" ] ; then
+        elif [ "{params.con_type}" = "dual" ] ; then
             python {input.dual_script} \\
             --output {output} --input {input.raw} \\
             --junction_overhang 10 \\
@@ -260,7 +262,7 @@ rule filterct_reads:
         config['envs_dir'] + "/sail.yaml"
     shell:
         """
-        if [ {params.con_type}=="ct" ] ; then
+        if [ "{params.con_type}" = "ct" ] ; then
             python {input.script} \\
             --output {output} --input {input.raw} \\
             --junction_overhang 10 \\
@@ -268,7 +270,7 @@ rule filterct_reads:
             --non_ag_threshold 1 \\
             --reverse-strand \\
             --ct
-        elif [ {params.con_type}=="dual" ] ; then
+        elif [ "{params.con_type}" = "dual" ] ; then
             python {input.dual_script} \\
             --output {output} --input {input.raw} \\
             --junction_overhang 10 \\
@@ -400,88 +402,17 @@ rule cal_epr:
         """
 rule statistics:
     input:
-        expand("{{outdir}}/{{groupid}}/{id}_result/align_dir/{id}_STAR_Aligned.out.sort.bam",id=list(samples.loc[:,'sample']))
+        cutadapt=expand(
+            "{{outdir}}/{{groupid}}/{id}_result/cutadapt_path/{id}_cutadapt.log",
+            id=sorted(samples["sample"]),
+        ),
+        star=expand(
+            "{{outdir}}/{{groupid}}/{id}_result/align_dir/{id}_STAR_Log.final.out",
+            id=sorted(samples["sample"]),
+        )
     output:
         "{outdir}/{groupid}/counts_path/statistics.txt"
-    run:
-        import numpy as np
-        import pandas as pd
-        import os
-        import glob
-        import re
-        from collections import defaultdict
-
-        samples = []
-        sinfo = defaultdict(list)
-        for file in os.listdir(f"{wildcards.outdir}/{wildcards.groupid}/log/"):
-            if not file.endswith("cutadapt.out"):
-                continue
-
-            with open(f"{wildcards.outdir}/{wildcards.groupid}/log/{file}", 'r') as f:
-                lines = f.readlines()
-                if len(lines) < 5:
-                    continue
-                head = lines[1].split(" ")[12]
-                name = re.findall(r"\/([^\/]+?)_result", head)[0]
-                if name in samples:
-                    print(f"repeated sample name: {name}, samples: {samples}")
-                    continue  
-
-                samples.append(name)
-
-                for i, line in enumerate(lines):
-                    if line.startswith("Total read pairs processed:"):
-                        total = int(re.findall(r"(.*)\n",line.split(" ")[-1])[0].replace(",",""))
-                        sinfo['total'].append(total)
-
-                        with open(f"{wildcards.outdir}/{wildcards.groupid}/{name}_result/align_dir/{name}_STAR_Log.final.out", 'r') as star:
-                            for j, l in enumerate(star):
-                                if j == 5:
-                                    input_reads = int(re.findall(r"\|\t(.+?)\n",l.split(" ")[-1])[0])
-                                    sinfo['unfiltered_reads'].append(input_reads)
-                                elif j == 8:
-                                    mapped = int(re.findall(r"\|\t(.+?)\n",l.split(" ")[-1])[0])
-                                    sinfo['uniquely_mapped_reads'].append(mapped)
-                                elif j == 9:
-                                    rat = re.findall(r"\|\t(.+?)\n",l.split(" ")[-1])[0]
-                                    sinfo['uniquely_mapped_rate'].append(rat)
-                                    break
-                        break
-        # for file in os.listdir(f"{wildcards.outdir}/{wildcards.groupid}/log/"):
-        #     if file.endswith("cutadapt.out"):
-        #         with open(f"{wildcards.outdir}/{wildcards.groupid}/log/{file}", 'r') as f:
-        #             lines = f.readlines()
-        #             for i,line in enumerate(lines):
-        #                 if i == 1:
-        #                     head = line.split(" ")[12]
-        #                     name = re.findall(r"\/([^\/]+?)_result", head)[0]
-        #                     if name in samples:
-        #                         print(f"repeated sample name: {name},last sample name: {samples[-1]}")
-        #                         break
-        #                     samples.append(name)
-        #                     continue
-                            
-        #                 if line.startswith("Total read pairs processed:"):
-        #                     total = int(re.findall(r"(.*)\n",line.split(" ")[-1])[0].replace(",",""))
-        #                     sinfo['total'].append(total)
-        #                     with open(f"{wildcards.outdir}/{wildcards.groupid}/{name}_result/align_dir/{name}_STAR_Log.final.out", 'r') as star:
-        #                         for j,l in enumerate(star):
-        #                             if j == 5:
-        #                                 input_reads = int(re.findall(r"\|\t(.+?)\n",l.split(" ")[-1])[0])
-        #                                 sinfo['unfiltered_reads'].append(input_reads)
-        #                             elif j == 8:
-        #                                 mapped = int(re.findall(r"\|\t(.+?)\n",l.split(" ")[-1])[0])
-        #                                 sinfo['uniquely_mapped_reads'].append(mapped)
-        #                             elif j == 9:
-        #                                 rat = re.findall(r"\|\t(.+?)\n",l.split(" ")[-1])[0]
-        #                                 sinfo['uniquely_mapped_rate'].append(rat)
-        #                                 break
-        #                     break
-        print(samples)
-        print(sinfo)
-        df = pd.DataFrame(sinfo,index=samples)
-        df = df.sort_index()
-        df.to_csv(str(output),sep="\t",header=True,index=True)
-
-
-
+    params:
+        sample_ids=sorted(samples["sample"])
+    script:
+        os.path.join(SCRIPT_DIR, "mapping_statistics.py")

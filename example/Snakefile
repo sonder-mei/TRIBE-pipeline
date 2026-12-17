@@ -1,0 +1,48 @@
+from pathlib import Path
+
+ENVS = Path(workflow.basedir).resolve().parent / "envs"
+REFERENCE = "example/reference"
+BUILD = "work/example-reference"
+
+
+rule all:
+    input:
+        f"{BUILD}/demo.fa",
+        f"{BUILD}/demo.fa.fai",
+        f"{BUILD}/star",
+        f"{BUILD}/demo.gtf.db"
+
+
+rule prepare_example_star:
+    input:
+        fasta=f"{REFERENCE}/demo.fa",
+        gtf=f"{REFERENCE}/demo.gtf"
+    output:
+        fasta=f"{BUILD}/demo.fa",
+        fai=f"{BUILD}/demo.fa.fai",
+        index=directory(f"{BUILD}/star")
+    threads: 2
+    conda: str(ENVS / "cutadapt.yaml")
+    shell:
+        """
+        cp {input.fasta:q} {output.fasta:q}
+        samtools faidx {output.fasta:q}
+        mkdir -p {output.index:q}
+        STAR --runMode genomeGenerate --runThreadN {threads} --genomeDir {output.index:q} \\
+            --genomeFastaFiles {output.fasta:q} --sjdbGTFfile {input.gtf:q} --sjdbOverhang 99 \\
+            --genomeSAindexNbases 4 --genomeChrBinNbits 10 --outFileNamePrefix {output.index:q}/
+        """
+
+
+rule prepare_example_gtfdb:
+    input:
+        f"{REFERENCE}/demo.gtf"
+    output:
+        f"{BUILD}/demo.gtf.db"
+    conda: str(ENVS / "annotator.yaml")
+    shell:
+        """
+        python -c 'import gffutils, sys; gffutils.create_db(
+            sys.argv[1], sys.argv[2], force=True, keep_order=True,
+            disable_infer_genes=True, disable_infer_transcripts=True)' {input:q} {output:q}
+        """
