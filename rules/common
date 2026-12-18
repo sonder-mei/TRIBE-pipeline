@@ -90,6 +90,8 @@ rule star2:
     output:
         bam="{outdir}/{groupid}/{id}_result/align_dir/{id}_STAR_Aligned.sortedByCoord.out.bam",
         report="{outdir}/{groupid}/{id}_result/align_dir/{id}_STAR_Log.final.out"
+    params:
+        bam_sort_ram=config.get("star_bam_sort_ram", 0)
     threads:
         12
     priority:
@@ -113,6 +115,7 @@ rule star2:
         --outSAMattributes All \\
         --outSAMmode Full \\
         --outSAMtype BAM SortedByCoordinate \\
+        --limitBAMsortRAM {params.bam_sort_ram} \\
         --readFilesIn {input} \\
         --runMode alignReads \\
         --runThreadN {threads} \\

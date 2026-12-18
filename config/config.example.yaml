@@ -1,14 +1,14 @@
-# Build the bundled synthetic reference with example/Snakefile. See README.md.
+# Build the bundled dm6 reference excerpts with example/Snakefile. See README.md.
 outdir: work/results
-group: dm6-demo
+group: tral-dm6-example
 input_dir: example/reads
 data_tsv: example/samples.tsv
 samples_sep: '|'
-experimental_label: Demo-RBP
-control_label: Demo-Ctrl
+experimental_label: Tral-ADAR
+control_label: ADAR-Ctrl
 type: ag
 if_rmback: false
-species: demo
+species: dm6
 threshold:
   ag:
     lfc: 1
@@ -18,10 +18,12 @@ threshold:
     padj: 0.05
 controlmerge: _
 if_star1: false
-reference: work/example-reference/demo.fa
-gtf: example/reference/demo.gtf
+reference: work/example-dm6-reference/regions.fa
+gtf: example/reference/regions.gtf
 rmsk: reference/optional/rmsk_index
-gen_index: work/example-reference/star
+gen_index: work/example-dm6-reference/star
+# A small genome index gives STAR a small default BAM sorting allowance.
+star_bam_sort_ram: 2000000000
 adapt:
 - config/adapters/adapt0
 - config/adapters/adapt1
@@ -30,9 +32,9 @@ strand_mode: stranded
 known_snp:
 - example/reference/known_ag.bed
 - example/reference/known_ct.bed
-gtfdb: work/example-reference/demo.gtf.db
-annot: example/reference/demo.regions.bed
-regions: example/reference/demo.region_sizes.tsv
+gtfdb: work/example-dm6-reference/regions.gtf.db
+annot: example/reference/regions.bed
+regions: example/reference/region_sizes.tsv
 intersect:
   if: false
   samples: sampleA,sampleB

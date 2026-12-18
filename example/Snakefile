@@ -2,24 +2,24 @@ from pathlib import Path
 
 ENVS = Path(workflow.basedir).resolve().parent / "envs"
 REFERENCE = "example/reference"
-BUILD = "work/example-reference"
+BUILD = "work/example-dm6-reference"
 
 
 rule all:
     input:
-        f"{BUILD}/demo.fa",
-        f"{BUILD}/demo.fa.fai",
+        f"{BUILD}/regions.fa",
+        f"{BUILD}/regions.fa.fai",
         f"{BUILD}/star",
-        f"{BUILD}/demo.gtf.db"
+        f"{BUILD}/regions.gtf.db"
 
 
 rule prepare_example_star:
     input:
-        fasta=f"{REFERENCE}/demo.fa",
-        gtf=f"{REFERENCE}/demo.gtf"
+        fasta=f"{REFERENCE}/regions.fa",
+        gtf=f"{REFERENCE}/regions.gtf"
     output:
-        fasta=f"{BUILD}/demo.fa",
-        fai=f"{BUILD}/demo.fa.fai",
+        fasta=f"{BUILD}/regions.fa",
+        fai=f"{BUILD}/regions.fa.fai",
         index=directory(f"{BUILD}/star")
     threads: 2
     conda: str(ENVS / "cutadapt.yaml")
@@ -29,16 +29,16 @@ rule prepare_example_star:
         samtools faidx {output.fasta:q}
         mkdir -p {output.index:q}
         STAR --runMode genomeGenerate --runThreadN {threads} --genomeDir {output.index:q} \\
-            --genomeFastaFiles {output.fasta:q} --sjdbGTFfile {input.gtf:q} --sjdbOverhang 99 \\
+            --genomeFastaFiles {output.fasta:q} --sjdbGTFfile {input.gtf:q} --sjdbOverhang 149 \\
             --genomeSAindexNbases 4 --genomeChrBinNbits 10 --outFileNamePrefix {output.index:q}/
         """
 
 
 rule prepare_example_gtfdb:
     input:
-        f"{REFERENCE}/demo.gtf"
+        f"{REFERENCE}/regions.gtf"
     output:
-        f"{BUILD}/demo.gtf.db"
+        f"{BUILD}/regions.gtf.db"
     conda: str(ENVS / "annotator.yaml")
     shell:
         """

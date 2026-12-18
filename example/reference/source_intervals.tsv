@@ -1,0 +1,4 @@
+example_contig	dm6_chromosome	dm6_start_0based	dm6_end_exclusive	dm6_selection_site_0based	strand	gene_id	gene_name	region
+dm6_3R_31594541_31596454	3R	31594541	31596454	31595391	-	FBgn0039857	RpL6	coding
+dm6_2R_21095707_21097555	2R	21095707	21097555	21096561	-	FBgn0011824	CG4038	coding
+dm6_3L_19477078_19478970	3L	19477078	19478970	19478036	-	FBgn0052207	hpRNA--CR32207	noncoding
