@@ -62,6 +62,31 @@ snakemake -n --cores 8 --use-conda --conda-frontend conda --conda-prefix work/co
   --configfile config/run.local.yaml
 ```
 
-Omit `-n` when ready to run. The default target writes into `<outdir>/<group>/`, with per-sample editing tables under `<sample>_result/ag/` and gene-level outputs under `ag/{coding,noncoding}/downstream/`. SLURM users can use `bin/tribe-stamp run --config config/run.local.yaml --workdir "$PWD" --partition cpu`.
+Omit `-n` when ready to run. SLURM users can use `bin/tribe-stamp run --config config/run.local.yaml --workdir "$PWD" --partition cpu`.
 
 The first release marked STAR intermediate BAMs read-only. To regenerate those BAMs in an existing run directory, restore owner write permission for the specific files or choose a new `outdir`.
+
+## Key outputs
+
+The workflow writes results under `<outdir>/<group>/`. The example uses `work/results/dm6-demo/`. The paths below are relative to that run directory.
+
+### Read QC and alignment
+
+| Path | What to look for |
+| --- | --- |
+| `<sample>_result/after_qc/*_fastqc.html` | FastQC reports for the trimmed reads. The quick start creates these for `Demo-RBP-1`. The default target also generates raw-read FastQC reports under `<sample>_result/before_qc/`. |
+| `counts_path/statistics.txt` | Start here after running the alignment and statistics target. This tab-separated table reports the input read-pair count, the count passed to STAR, and the unique mapping count and rate for each sample. The example should have four sample rows. |
+| `<sample>_result/cutadapt_path/<sample>_cutadapt.log` | Cutadapt's sample-level report, including the number of read pairs processed, retained, or discarded. |
+| `<sample>_result/align_dir/` | The coordinate-sorted STAR BAM (`*_STAR_Aligned.sortedByCoord.out.bam`) and the per-sample mapping report (`*_STAR_Log.final.out`). |
+
+### Editing results
+
+Run the default target to generate site calls and downstream analyses. In the paths below, `<branch>` is `ag` for A-to-G or `ct` for C-to-T, and `<region>` is `coding` or `noncoding`. Dual mode writes both branches.
+
+| Path | What to look for |
+| --- | --- |
+| `<sample>_result/<branch>/<region>/edits_filter_out/*_coverage10.csv` | Per-sample filtered editing sites. Start here for genomic coordinates, gene annotations, edited-read counts, site coverage and editing fractions. The filename records the confidence threshold. |
+| `<branch>/<region>/downstream/*_edit.reads.div.reads_in_genename_*.csv` | Per-gene, per-sample editing scores (`ES_*`) with the underlying edited-read and total read counts. |
+| `<branch>/<region>/downstream/*_epr.coverage_tpm0.0001.csv` | Per-sample EPR summaries. EPR divides the sum of site-level edited-read counts by the gene's read coverage. |
+| `<branch>/<region>/downstream/*_edited_genes_fisher.xlsx` and `*_volcano.plot.pdf` | The gene-level Fisher test workbook and volcano plot produced by the experimental-versus-control comparison, when available. |
+| `<branch>/metaplot_conffilter/*_metagene_conf*_genes.rep1.pdf` | Metagene plot of edit positions across transcript regions. |
