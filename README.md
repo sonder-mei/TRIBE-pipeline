@@ -1,6 +1,6 @@
 # TRIBE and TRIBE-STAMP RNA-seq pipeline
 
-A reference-configurable Snakemake workflow for TRIBE and TRIBE-STAMP RNA-seq, based on TRIBE-STAMP 1.2. It trims and checks reads, aligns them with STAR, calls and annotates RNA editing sites, and summarizes editing by gene and sample. The repository includes a synthetic A-to-G example and a separate dm6 configuration template for *Drosophila melanogaster*.
+A Snakemake workflow for TRIBE and TRIBE-STAMP RNA-seq, based on TRIBE-STAMP 1.2. It trims and checks reads, aligns them with STAR, calls and annotates RNA editing sites, and summarizes editing by gene and sample. Start with the [public HCT116 example](example/hct116/) or choose a [reference configuration](#choose-a-reference-configuration) for your organism.
 
 ## How TRIBE works
 
@@ -8,9 +8,11 @@ TRIBE uses RNA editing to record the RNA targets of an RNA-binding protein (RBP)
 
 STAMP uses APOBEC1 to mark RNAs through C-to-U editing, which appears as C-to-T in sequencing data. TRIBE-STAMP can use both signatures to track two RBP-associated RNA populations in the same experiment. This workflow reports the branches separately. Set `type` to `ag` for A-to-I, `ct` for C-to-U, or `dual` to analyze both. Testing whether two edits occur on the same RNA molecule requires read-level co-occurrence analysis. [Flamand et al., 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9732904/)
 
-## Synthetic example
+## Real-data example
 
-[`example/`](example/) contains one simulated batch with two RBP-labelled libraries, two control-labelled libraries and 80 paired-end reads per library. The bundled miniature reference has artificial genes and known simulated A-to-G edits. The example coordinates are synthetic.
+The [HCT116 HyperTRIBE example](example/hct116/) compares two LSM14A–ADAR2dd libraries with two ADAR2dd-only controls from the public GSE279284 dataset. Follow the example to download the four paired-end libraries, run the A-to-G workflow with the human GRCh38 template, or inspect the published editing score table directly. [Sun et al., 2025](https://doi.org/10.1038/s41467-025-64848-3) · [GEO GSE279284](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE279284)
+
+## Installation
 
 Use a Linux Conda environment with Snakemake 7.16.0, PyYAML and pandas. The workflow uses the tool environments in [`envs/`](envs/).
 
@@ -19,6 +21,22 @@ conda create -n tribe-snakemake -c conda-forge -c bioconda \
   python=3.10 snakemake=7.16.0 pulp=2.7 pandas pyyaml
 conda activate tribe-snakemake
 ```
+
+For editing calls and downstream outputs, put the compatible Annotator checkout and standalone Biostar214299 JAR in `external/`. You can reuse these tools from an existing TRIBE-STAMP 1.2 installation or obtain them from the upstream projects. The historical JVarkit build uses JDK 11. [Annotator revision](https://github.com/byee4/annotator/tree/a4e2730b14370d1fddf584bb874a9150124120c2) · [Standalone JVarkit build instructions](https://github.com/lindenb/jvarkit/blob/b893e7e/docs/Biostar214299.md#compilation)
+
+```bash
+mkdir -p external
+git clone https://github.com/byee4/annotator.git external/annotator
+git -C external/annotator checkout a4e2730b14370d1fddf584bb874a9150124120c2
+git clone https://github.com/lindenb/jvarkit.git external/jvarkit
+git -C external/jvarkit checkout b893e7e
+(cd external/jvarkit && ./gradlew biostar214299)
+cp external/jvarkit/dist/biostar214299.jar external/biostar214299.jar
+```
+
+## Synthetic smoke test
+
+[`example/`](example/) contains a small simulated batch with two RBP libraries, two controls and 80 paired-end reads per library. The miniature reference uses artificial genes and coordinates so the test can run without a full genome or large FASTQ downloads.
 
 From the repository root, run trimming and post-trim QC for one library in the example. Omit `-n` to execute the job.
 
@@ -40,28 +58,28 @@ snakemake --cores 4 --use-conda --conda-frontend conda --conda-prefix work/conda
 
 The statistics table should contain four sample rows. The reference setup uses the bundled FASTA, GTF, region annotations and empty known-SNP lists to build the STAR index and SQLite database under `work/example-reference/`.
 
-To generate editing tables and plots for the example, put the compatible Annotator checkout and standalone Biostar214299 JAR in `external/`, then run the default target without the explicit statistics target. You can reuse these tools from an existing TRIBE-STAMP 1.2 installation or obtain them from the upstream projects. The historical JVarkit build uses JDK 11. [Annotator revision](https://github.com/byee4/annotator/tree/a4e2730b14370d1fddf584bb874a9150124120c2) · [Standalone JVarkit build instructions](https://github.com/lindenb/jvarkit/blob/b893e7e/docs/Biostar214299.md#compilation)
+After installing Annotator and Biostar214299, run the default target to generate editing tables and plots for the example.
 
 ```bash
-mkdir -p external
-git clone https://github.com/byee4/annotator.git external/annotator
-git -C external/annotator checkout a4e2730b14370d1fddf584bb874a9150124120c2
-git clone https://github.com/lindenb/jvarkit.git external/jvarkit
-git -C external/jvarkit checkout b893e7e
-(cd external/jvarkit && ./gradlew biostar214299)
-cp external/jvarkit/dist/biostar214299.jar external/biostar214299.jar
-
 snakemake --cores 8 --use-conda --conda-frontend conda --conda-prefix work/conda \
   --configfile config/config.example.yaml
 ```
 
+## Choose a reference configuration
+
+| Organism | Reference and annotation | Configuration template |
+| --- | --- | --- |
+| Human (*Homo sapiens*) | GRCh38 / GENCODE v37 | [`config.hg38.template.yaml`](config/config.hg38.template.yaml) |
+| Mouse (*Mus musculus*) | GRCm39 / GENCODE M34 | [`config.mm39.template.yaml`](config/config.mm39.template.yaml) |
+| Fruit fly (*Drosophila melanogaster*) | dm6, BDGP6.32 / Ensembl 109 | [`config.dm6.template.yaml`](config/config.dm6.template.yaml) |
+
+The paths in the templates follow the TRIBE-STAMP 1.2 reference bundles. The default filenames refer to custom FASTA and GTF files with added construct sequences (`add.APOBEC`, `add.EGFP`, or `addMYC`). Supply your own matching reference files and adjust the paths for the assembly and constructs used in your experiment. For another organism, copy a template and replace the reference files with the corresponding files in the same formats.
+
 ## Run your data
 
-The workflow takes its genome and annotations from the run configuration. For another organism, supply the corresponding reference files in the same formats. TRIBE-STAMP has been used in human HEK293T cells. This repository provides a dm6 template for configuring a real reference and an end-to-end A-to-G example with synthetic reads. [Flamand et al., 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9732904/)
-
-1. Copy [`config/config.dm6.template.yaml`](config/config.dm6.template.yaml) to `config/run.local.yaml`. Set the run name, input and output paths, editing branch and comparison labels. Use `species` as the organism or assembly label in plot filenames. Run commands from the repository root or use absolute config paths for inputs and outputs.
+1. Copy the template for your reference to `config/run.local.yaml`. Set the run name, input and output paths, editing branch and comparison labels. Use `species` as the organism or assembly label in plot filenames. Run commands from the repository root or use absolute config paths for inputs and outputs.
 2. Point `data_tsv` to a sample sheet with the columns in [`example/samples.tsv`](example/samples.tsv). Use the file names `{sample}_R1_001.fastq.gz` and `{sample}_R2_001.fastq.gz` for paired reads. Set `experimental_label`, `control_label` and `strand_mode` for the experiment. Check library orientation before comparing editing scores. The gene-counting rules currently use reverse-stranded featureCounts (`-s 2`).
-3. Set the paths to the reference FASTA and FASTA index, GTF, STAR genome index, annotator SQLite database, region BED and region-size table. Use a GTF with gene and transcript annotations, including the `gene_id` and `gene_name` fields used for counting. In `known_snp`, put the A-to-G BED first and the C-to-T BED second. The C-to-T branch reads the second entry even in `ct` mode. Keep the assembly, contig names and annotation release consistent across these files. The dm6 template lists the BDGP6.32 / Ensembl 109 reference filenames used by the source workflow. The addMYC FASTA and GTF are custom reference files.
+3. Set the paths to the reference FASTA, GTF, STAR genome index, annotator SQLite database, region BED and region-size table. Place the FASTA index (`.fai`) next to the FASTA. Use a GTF with gene and transcript annotations, including the `gene_id` and `gene_name` fields used for counting. In `known_snp`, put the A-to-G BED first and the C-to-T BED second. The C-to-T branch reads the second entry even in `ct` mode. Keep the assembly, contig names and annotation release consistent across these files.
 4. Supply the Annotator Python package at `external/annotator/annotator/` and the standalone Biostar214299 JAR at `external/biostar214299.jar`. If you already have a TRIBE-STAMP 1.2 installation, use its `third_party/annotator_src` and `script/biostar214299.jar`. Set `annotator_dir` and `biostar_jar` to their paths. The workflow expects the standalone Java CLI and the `annotator.annotator` module API. [Annotator](https://github.com/byee4/annotator) · [JVarkit Biostar214299](https://lindenb.github.io/jvarkit/Biostar214299.html)
 
 ```bash
@@ -106,4 +124,4 @@ Run the default target to generate site calls and downstream analyses. In the pa
 - **Fisher workbook and volcano plot** compare edited and unedited read counts across each experimental-control replicate pair. For each gene, the workbook reports the largest pairwise Fisher P value and its Benjamini-Hochberg adjusted value (`padj`). The volcano plot shows the log2 fold change in mean ES on the x-axis, with 0.0001 added to each group's mean ES, and `-log10(padj)` on the y-axis. Positive fold changes mean stronger editing in the experimental group. Reproducible enrichment over the matched control supports an RNA as a candidate RBP target.
 - **Metagene plots** show where called edits accumulate along annotated transcript regions. Use them to inspect patterns across samples, keeping annotation and coverage differences in mind.
 
-In the synthetic A-to-G example, the coding ES table reports `DemoGene1` with 18 edited reads out of 20 in each RBP sample and 13 out of 20 in each control. The edit fractions are 0.90 and 0.65, respectively. This illustrates the difference in editing signal at equal gene read counts.
+For a worked example using a real gene and all four published samples, see [Read the published editing scores](example/hct116/#read-the-published-editing-scores).

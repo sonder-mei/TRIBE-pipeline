@@ -1,0 +1,45 @@
+# Human GRCh38 / GENCODE v37. Run from the repository root.
+# Sample settings are prefilled for example/hct116. Set reference paths locally.
+outdir: work/results
+group: hct116-lsm14a
+input_dir: data/hct116/reads
+data_tsv: example/hct116/samples.tsv
+samples_sep: '|'
+experimental_label: LSM14A-ADAR2dd
+control_label: ADAR2dd-control
+type: ag
+if_rmback: false
+species: hg38
+threshold:
+  ag: {lfc: 2, padj: 0.001}
+  ct: {lfc: 1, padj: 0.05}
+controlmerge: _
+if_star1: false
+reference: reference/hg38/hg38.analysisSet.only.chr.genome.add.APOBEC.fa
+gtf: reference/hg38/gencode.v37.annotation.add.APOBEC.gtf
+rmsk: reference/hg38/rmsk_index
+gen_index: reference/hg38/genome_addAPOBEC_index
+adapt:
+- config/adapters/adapt0
+- config/adapters/adapt1
+single_end: false
+strand_mode: stranded
+known_snp:
+- reference/hg38/GCF_000001405.39.dbsnp.known.ag.only.SNPs.sort.bed
+- reference/hg38/GCF_000001405.39.dbsnp.known.ct.only.SNPs.sort.bed
+gtfdb: reference/hg38/gencode.v37.annotation.gtf.db
+annot: reference/hg38/hg38.genecodev37.annot.sort.bed
+regions: reference/hg38/hg38.genecodev37.annot.sort.region_sizes.txt
+intersect:
+  if: false
+  samples: sampleA,sampleB
+epkm:
+  if: false
+  windows:
+    window_utr5_end_before: -100
+    window_utr5_end_after: 2000
+    window_utr3_st_before: -1000
+    window_utr3_st_after: 200
+confs: [0.65]
+exon: reference/hg38/gencode.v37.annotation.add.APOBEC.exon.gtf
+dbsnp: reference/optional/dbsnp.vcf
