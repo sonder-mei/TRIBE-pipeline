@@ -1,12 +1,12 @@
 # Human GRCh38 / GENCODE v37. Run from the repository root.
-# Sample settings are prefilled for example/hct116. Set reference paths locally.
+# Set reference paths and sample settings for your installation.
 outdir: work/results
-group: hct116-lsm14a
-input_dir: data/hct116/reads
-data_tsv: example/hct116/samples.tsv
+group: hg38-run
+input_dir: data/reads
+data_tsv: data/samples.tsv
 samples_sep: '|'
-experimental_label: LSM14A-ADAR2dd
-control_label: ADAR2dd-control
+experimental_label: RBP
+control_label: Ctrl
 type: ag
 if_rmback: false
 species: hg38

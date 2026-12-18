@@ -8,10 +8,6 @@ TRIBE uses RNA editing to record the RNA targets of an RNA-binding protein (RBP)
 
 STAMP uses APOBEC1 to mark RNAs through C-to-U editing, which appears as C-to-T in sequencing data. TRIBE-STAMP can use both signatures to track two RBP-associated RNA populations in the same experiment. This workflow reports the branches separately. Set `type` to `ag` for A-to-I, `ct` for C-to-U, or `dual` to analyze both. Testing whether two edits occur on the same RNA molecule requires read-level co-occurrence analysis. [Flamand et al., 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9732904/)
 
-## Public HCT116 example
-
-The [HCT116 HyperTRIBE example](example/hct116/) compares two LSM14A–ADAR2dd libraries with two ADAR2dd-only controls from the public GSE279284 dataset. Follow the example to download the four paired-end libraries, run the A-to-G workflow with the human GRCh38 template, or inspect the published editing score table directly. [Sun et al., 2025](https://doi.org/10.1038/s41467-025-64848-3) · [GEO GSE279284](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE279284)
-
 ## Installation
 
 Use a Linux Conda environment with Snakemake 7.16.0, PyYAML and pandas. The workflow uses the tool environments in [`envs/`](envs/).
@@ -125,5 +121,3 @@ Run the default target to generate site calls and downstream analyses. In the pa
 - **Gene-level ES and EPR** summarize editing across sites and samples. ES uses the count of reads carrying retained edits divided by the gene's filtered read count. EPR sums edited-read counts across retained sites before dividing by gene coverage, so a read spanning multiple edits can contribute more than once. Both metrics describe editing. Use expression counts separately to assess changes in RNA abundance.
 - **Fisher workbook and volcano plot** compare edited and unedited read counts across each experimental-control replicate pair. For each gene, the workbook reports the largest pairwise Fisher P value and its Benjamini-Hochberg adjusted value (`padj`). The volcano plot shows the log2 fold change in mean ES on the x-axis, with 0.0001 added to each group's mean ES, and `-log10(padj)` on the y-axis. Positive fold changes mean stronger editing in the experimental group. Reproducible enrichment over the matched control supports an RNA as a candidate RBP target.
 - **Metagene plots** show where called edits accumulate along annotated transcript regions. Use them to inspect patterns across samples, keeping annotation and coverage differences in mind.
-
-For a worked example using a real gene and all four published samples, see [Read the published editing scores](example/hct116/#read-the-published-editing-scores).
